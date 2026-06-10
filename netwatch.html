@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NetWatch — Network Monitor</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:      #080b12;
+      --surface: #0f1320;
+      --card:    #131829;
+      --border:  rgba(255,255,255,0.07);
+      --accent:  #00e5ff;
+      --accent2: #7c5cfc;
+      --green:   #00e676;
+      --red:     #ff3d71;
+      --amber:   #ffb236;
+      --text:    #dde3f0;
+      --muted:   #52607a;
+      --nh:      56px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; min-height: 100vh; }
+
+    /* SCROLLBAR */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: var(--surface); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* NAV */
+    .nav {
+      position: sticky; top: 0; z-index: 100;
+      height: var(--nh);
+      background: rgba(8,11,18,0.92);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding: 0 24px; gap: 14px;
+    }
+    .brand {
+      font-size: 15px; font-weight: 800; letter-spacing: -0.3px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .live { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--green); font-weight: 700; letter-spacing: 0.8px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: beat 1.8s infinite; flex-shrink: 0; }
+    @keyframes beat {
+      0%   { box-shadow: 0 0 0 0   rgba(0,230,118,0.5); }
+      70%  { box-shadow: 0 0 0 8px rgba(0,230,118,0); }
+      100% { box-shadow: 0 0 0 0   rgba(0,230,118,0); }
+    }
+    .nav-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+    .clock { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .notif { position: relative; background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 14px; transition: color 0.2s; }
+    .notif:hover { color: var(--text); }
+    .nbadge { position: absolute; top: -4px; right: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--red); font-size: 9px; font-weight: 700; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent2)); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #000; flex-shrink: 0; }
+
+    /* LAYOUT */
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 60px; }
+
+    /* PAGE HEADER */
+    .page-head { margin-bottom: 24px; }
+    .page-head h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; }
+    .page-head p { color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .page-head strong { color: var(--accent); }
+
+    /* NODE DETAILS */
+    .node-details { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px 26px; margin-bottom: 22px; position: relative; overflow: hidden; }
+    .node-details::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2), transparent); }
+    .nd-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .nd-title { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+    .nd-title i { font-size: 14px; color: var(--accent); }
+    .status-pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(0,230,118,0.1); border: 1px solid rgba(0,230,118,0.25); color: var(--green); border-radius: 20px; padding: 4px 12px; font-size: 11px; font-weight: 700; }
+    .nd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
+    .nd-field label { display: block; font-size: 10px; font-weight: 600; letter-spacing: 0.9px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+    .nd-field span { font-size: 13px; font-weight: 600; color: var(--text); font-family: 'Consolas', 'Courier New', monospace; }
+    .nd-field span.hi { color: var(--accent); font-family: inherit; font-size: 14px; }
+    .nd-field span.uptime-val { color: var(--green); font-family: inherit; }
+
+    /* METRICS ROW */
+    .metrics-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+    .mc { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 18px; display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden; transition: box-shadow 0.25s; }
+    .mc:hover { box-shadow: 0 10px 32px rgba(0,0,0,0.45); }
+    .mc-label { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+    .mc-label i { font-size: 14px; }
+    .mc-val { font-size: 28px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    .mc-unit { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+    .mc-sub { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .mc-sub.ok   { color: var(--green); }
+    .mc-sub.warn { color: var(--amber); }
+    .mc-sub.bad  { color: var(--red); }
+
+    /* Signal bar */
+    .thresh-bar-wrap { height: 5px; border-radius: 3px; background: var(--border); position: relative; margin-top: 4px; }
+    .thresh-bar { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--green), var(--accent)); transition: width 1s ease; }
+    .thresh-marker { position: absolute; top: -4px; width: 2px; height: 13px; background: var(--amber); border-radius: 1px; }
+
+    /* Ping card */
+    .ping-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; transition: box-shadow 0.25s; }
+    .ping-card:hover { box-shadow: 0 10px 32px rgba(0,0,0,0.45); }
+    .ping-ring { width: 80px; height: 80px; border-radius: 50%; border: 3px solid var(--amber); display: flex; align-items: center; justify-content: center; flex-direction: column; background: rgba(255,178,54,0.06); position: relative; transition: border-color 0.4s; }
+    .ping-ring::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 1px solid rgba(255,178,54,0.2); animation: ringpulse 2s infinite; }
+    @keyframes ringpulse { 0% { transform: scale(1); opacity: 0.5; } 100% { transform: scale(1.18); opacity: 0; } }
+    .ping-val { font-size: 22px; font-weight: 900; color: var(--amber); line-height: 1; transition: color 0.4s; }
+    .ping-unit { font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: 0.8px; }
+    .ping-label { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+    .ping-sub { font-size: 11px; color: var(--green); display: flex; align-items: center; gap: 4px; }
+
+    /* Graph */
+    .graph-section { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px 24px; margin-bottom: 22px; }
+    .graph-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .graph-head h2 { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .graph-head h2 i { color: var(--accent); font-size: 16px; }
+    .graph-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip { font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; cursor: pointer; transition: all 0.2s; user-select: none; }
+    .chip:hover { color: var(--text); }
+    .chip.active { background: rgba(0,229,255,0.1); border-color: rgba(0,229,255,0.3); color: var(--accent); }
+    .chart-wrap { position: relative; height: 220px; }
+
+    /* Footer */
+    .foot { text-align: center; color: var(--muted); font-size: 11px; padding: 20px 0 0; }
+
+    /* Animations */
+    .fi { animation: fadein 0.5s ease both; }
+    @keyframes fadein { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    .fi:nth-child(1) { animation-delay: 0.04s; }
+    .fi:nth-child(2) { animation-delay: 0.09s; }
+    .fi:nth-child(3) { animation-delay: 0.14s; }
+    .fi:nth-child(4) { animation-delay: 0.19s; }
+    .fi:nth-child(5) { animation-delay: 0.24s; }
+
+    /* Responsive */
+    @media (max-width: 900px) { .metrics-row { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 480px) {
+      .wrap { padding: 16px 14px 40px; }
+      .metrics-row { grid-template-columns: 1fr 1fr; }
+      .mc-val { font-size: 22px; }
+      .nd-grid { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav class="nav">
+  <span class="brand"><i class="bi bi-broadcast"></i> NetWatch</span>
+  <div class="live"><div class="dot"></div>LIVE</div>
+  <div class="nav-right">
+    <span class="clock" id="clk"></span>
+    <button class="notif" title="Notifications">
+      <i class="bi bi-bell-fill"></i>
+      <span class="nbadge" id="notif-count">0</span>
+    </button>
+    <div class="avatar">AD</div>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <!-- PAGE HEADER -->
+  <div class="page-head fi">
+    <h1>Network Dashboard</h1>
+    <p>Single node monitor &mdash; Host: <strong>localhost</strong> &mdash; Last sync: <span id="sync">just now</span></p>
+  </div>
+
+  <!-- NODE DETAILS -->
+  <div class="node-details fi">
+    <div class="nd-header">
+      <div class="nd-title"><i class="bi bi-router-fill"></i>Node Details</div>
+      <div class="status-pill"><div class="dot"></div>Online</div>
+    </div>
+    <div class="nd-grid">
+      <div class="nd-field">
+        <label>Hostname</label>
+        <span class="hi">localhost</span>
+      </div>
+      <div class="nd-field">
+        <label>IP Address</label>
+        <span>127.0.0.1</span>
+      </div>
+      <div class="nd-field">
+        <label>MAC Address</label>
+        <span id="mac-addr">A4:C3:F0:85:2D:11</span>
+      </div>
+      <div class="nd-field">
+        <label>Uptime</label>
+        <span class="uptime-val" id="uptime">12d 4h 22m</span>
+      </div>
+      <div class="nd-field">
+        <label>Packet Loss</label>
+        <span id="pktloss" style="color:var(--green)">0.3%</span>
+      </div>
+      <div class="nd-field">
+        <label>Last Seen</label>
+        <span id="last-seen">Just now</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- METRICS ROW -->
+  <div class="metrics-row">
+
+    <!-- Signal Threshold -->
+    <div class="mc fi">
+      <div class="mc-label">
+        <i class="bi bi-reception-4" style="color:var(--green)"></i>Signal Threshold
+      </div>
+      <div class="mc-val" style="color:var(--green)" id="sig-val">91<span class="mc-unit">%</span></div>
+      <div class="thresh-bar-wrap">
+        <div class="thresh-bar" id="sig-bar" style="width:91%"></div>
+        <div class="thresh-marker" style="left:25%" title="Min threshold: 25%"></div>
+      </div>
+      <div class="mc-sub ok" id="sig-status"><i class="bi bi-check-circle-fill"></i>Above threshold (25%)</div>
+    </div>
+
+    <!-- Download Speed -->
+    <div class="mc fi">
+      <div class="mc-label">
+        <i class="bi bi-arrow-down-circle-fill" style="color:var(--accent)"></i>Download Speed
+      </div>
+      <div class="mc-val" style="color:var(--accent)" id="dl-val">847<span class="mc-unit">Mbps</span></div>
+      <div class="mc-sub ok"><i class="bi bi-arrow-up-circle-fill"></i><span id="dl-trend">+3.2% from last min</span></div>
+    </div>
+
+    <!-- Upload Speed -->
+    <div class="mc fi">
+      <div class="mc-label">
+        <i class="bi bi-arrow-up-circle-fill" style="color:var(--accent2)"></i>Upload Speed
+      </div>
+      <div class="mc-val" style="color:var(--accent2)" id="ul-val">312<span class="mc-unit">Mbps</span></div>
+      <div class="mc-sub ok"><i class="bi bi-arrow-up-circle-fill"></i><span id="ul-trend">Stable</span></div>
+    </div>
+
+    <!-- Ping -->
+    <div class="ping-card fi">
+      <div class="ping-label"><i class="bi bi-activity"></i> Ping</div>
+      <div class="ping-ring" id="ping-ring">
+        <div class="ping-val" id="ping-val">14</div>
+        <div class="ping-unit">MS</div>
+      </div>
+      <div class="ping-sub" id="ping-status"><i class="bi bi-check-circle-fill"></i>Low latency</div>
+    </div>
+
+  </div>
+
+  <!-- GRAPH -->
+  <div class="graph-section fi">
+    <div class="graph-head">
+      <h2><i class="bi bi-graph-up"></i> Live Speed Graph</h2>
+      <div class="graph-chips">
+        <span class="chip active" onclick="setRange(this,30)">30s</span>
+        <span class="chip" onclick="setRange(this,60)">60s</span>
+        <span class="chip" onclick="setRange(this,120)">2m</span>
+      </div>
+    </div>
+    <div class="chart-wrap"><canvas id="mainChart"></canvas></div>
+  </div>
+
+  <footer class="foot">v2.4.1 &mdash; &copy; 2026 NetWatch Systems &mdash; localhost only</footer>
+
+</div>
+
+<script>
+  'use strict';
+
+  /* CONFIG */
+  const CONFIG = {
+    SIGNAL_THRESHOLD: 25,
+    PING_LOW:         20,
+    PING_HIGH:        60,
+    BUFFER_SIZE:      120,
+    TICK_MS:          1000,
+  };
+
+  /* DATA BUFFERS */
+  const dlData = Array.from({ length: CONFIG.BUFFER_SIZE }, () => rand(150, 850));
+  const ulData = Array.from({ length: CONFIG.BUFFER_SIZE }, () => rand(80,  380));
+  const pgData = Array.from({ length: CONFIG.BUFFER_SIZE }, () => rand(5,   45));
+  let currentRange = 30;
+
+  /* HELPERS */
+  function rand(min, max) {
+    return +(Math.random() * (max - min) + min).toFixed(1);
+  }
+  function getLabels(n) {
+    return Array.from({ length: n }, (_, i) => `${n - i}s`);
+  }
+  function pushBuffer(buf, value) {
+    buf.push(value);
+    if (buf.length > CONFIG.BUFFER_SIZE) buf.shift();
+  }
+
+  /* CLOCK */
+  function startClock() {
+    const el = document.getElementById('clk');
+    const tick = () => { el.textContent = new Date().toLocaleTimeString('en-GB'); };
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  /* CHART */
+  Chart.defaults.color       = '#52607a';
+  Chart.defaults.borderColor = 'rgba(255,255,255,0.05)';
+
+  const chart = new Chart(document.getElementById('mainChart'), {
+    type: 'line',
+    data: {
+      labels: getLabels(30),
+      datasets: [
+        {
+          label: 'Download (Mbps)',
+          data: dlData.slice(-30),
+          borderColor: '#00e5ff',
+          backgroundColor: 'rgba(0,229,255,0.07)',
+          borderWidth: 2, pointRadius: 0, tension: 0.45, fill: true,
+        },
+        {
+          label: 'Upload (Mbps)',
+          data: ulData.slice(-30),
+          borderColor: '#7c5cfc',
+          backgroundColor: 'rgba(124,92,252,0.07)',
+          borderWidth: 2, pointRadius: 0, tension: 0.45, fill: true,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'top', labels: { boxWidth: 10, padding: 18, font: { size: 11 } } },
+        tooltip: {
+          backgroundColor: 'rgba(8,11,18,0.95)',
+          borderColor: 'rgba(255,255,255,0.08)', borderWidth: 1,
+          padding: 10, cornerRadius: 8,
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { maxTicksLimit: 8, font: { size: 10 } },
+        },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { font: { size: 10 } },
+          title: { display: true, text: 'Mbps', font: { size: 10 }, color: '#52607a' },
+        },
+      },
+    },
+  });
+
+  /* RANGE TOGGLE */
+  window.setRange = function (el, n) {
+    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    currentRange = n;
+    refreshChart();
+  };
+
+  function refreshChart() {
+    chart.data.labels           = getLabels(currentRange);
+    chart.data.datasets[0].data = dlData.slice(-currentRange);
+    chart.data.datasets[1].data = ulData.slice(-currentRange);
+    chart.update('none');
+  }
+
+  /* UI UPDATERS */
+  function updateDownload(val) {
+    document.getElementById('dl-val').innerHTML = `${val}<span class="mc-unit">Mbps</span>`;
+  }
+  function updateUpload(val) {
+    document.getElementById('ul-val').innerHTML = `${val}<span class="mc-unit">Mbps</span>`;
+  }
+  function updatePing(val) {
+    const pingEl   = document.getElementById('ping-val');
+    const ringEl   = document.getElementById('ping-ring');
+    const statusEl = document.getElementById('ping-status');
+    pingEl.textContent = val;
+    let color, label;
+    if (val < CONFIG.PING_LOW)       { color = 'var(--green)'; label = 'Low latency'; }
+    else if (val < CONFIG.PING_HIGH) { color = 'var(--amber)'; label = 'Moderate latency'; }
+    else                             { color = 'var(--red)';   label = 'High latency'; }
+    pingEl.style.color       = color;
+    ringEl.style.borderColor = color;
+    statusEl.innerHTML = `<i class="bi bi-${val < CONFIG.PING_HIGH ? 'check' : 'exclamation'}-circle-fill"></i>${label}`;
+  }
+  function updateSignal(val) {
+    const isAbove  = val >= CONFIG.SIGNAL_THRESHOLD;
+    const statusEl = document.getElementById('sig-status');
+    document.getElementById('sig-val').innerHTML = `${val}<span class="mc-unit">%</span>`;
+    document.getElementById('sig-bar').style.width = val + '%';
+    statusEl.className = `mc-sub ${isAbove ? 'ok' : 'warn'}`;
+    statusEl.innerHTML = isAbove
+      ? `<i class="bi bi-check-circle-fill"></i>Above threshold (${CONFIG.SIGNAL_THRESHOLD}%)`
+      : `<i class="bi bi-exclamation-triangle-fill"></i>Below threshold (${CONFIG.SIGNAL_THRESHOLD}%)`;
+  }
+
+  /* SYNC LABEL */
+  let syncCount = 0;
+  function tickSync() {
+    syncCount++;
+    document.getElementById('sync').textContent = syncCount < 5 ? `${syncCount}s ago` : 'just now';
+    if (syncCount >= 5) syncCount = 0;
+  }
+
+  /* MAIN TICK */
+  function mainTick() {
+    const newDl  = rand(150, 850);
+    const newUl  = rand(80,  380);
+    const newPg  = rand(5,   45);
+    const newSig = +rand(65, 98).toFixed(0);
+    pushBuffer(dlData, newDl);
+    pushBuffer(ulData, newUl);
+    pushBuffer(pgData, newPg);
+    updateDownload(newDl);
+    updateUpload(newUl);
+    updatePing(newPg);
+    updateSignal(newSig);
+    refreshChart();
+    tickSync();
+  }
+
+  /* INIT */
+  startClock();
+  setInterval(mainTick, CONFIG.TICK_MS);
+</script>
+</body>
+</html>
